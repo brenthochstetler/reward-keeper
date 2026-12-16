@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reward Keeper</title>
+<style>
+:root {
+color-scheme: light dark;
+font-family: system-ui, sans-serif;
+}
+body {
+margin: 0;
+padding: 16px;
+background: light-dark(#f4f6f5, #17211e);
+color: light-dark(#17211e, #f4f6f5);
+}
+main {
+max-width: 700px;
+margin: auto;
+}
+h1 {
+color: light-dark(#176b58, #76d5b7);
+}
+section {
+background: light-dark(white, #263630);
+padding: 16px;
+margin: 12px 0;
+border-radius: 12px;
+}
+button, input, select, textarea {
+font: inherit;
+padding: 10px;
+margin: 5px 0;
+box-sizing: border-box;
+}
+input, select, textarea {
+width: 100%;
+border: 1px solid gray;
+border-radius: 6px;
+}
+button {
+border: none;
+border-radius: 8px;
+cursor: pointer;
+}
+.primary {
+background: #176b58;
+color: white;
+}
+nav {
+display: flex;
+gap: 8px;
+flex-wrap: wrap;
+}
+nav button {
+flex: 1;
+}
+.hidden {
+display: none;
+}
+.small {
+font-size: .85em;
+opacity: .75;
+}
+.actions {
+display: flex;
+gap: 8px;
+flex-wrap: wrap;
+}
+</style>
+</head>
+<body>
+<main>
+<h1>🎁 Reward Keeper</h1>
+<nav>
+<button onclick="show('rewards')">Rewards</button>
+<button onclick="show('programs')">Programs</button>
+<button onclick="show('backup')">Backup</button>
+</nav>
+<div id="rewards">
+<h2>My Rewards</h2>
+<button class="primary" onclick="editReward()">
+Add Reward
+</button>
+<div id="rewardList"></div>
+</div>
+<div id="programs" class="hidden">
+<h2>My Programs</h2>
+<button class="primary" onclick="editProgram()">
+Add Program
+</button>
+<div id="programList"></div>
+</div>
+<div id="backup" class="hidden">
+<h2>Backup & Restore</h2>
+<section>
+<p>Export your data regularly to avoid losing it.</p>
+<button class="primary" onclick="exportData()">
+Download Backup
+</button>
+<p>Restore a previous backup:</p>
+<input type="file" accept=".json"
+onchange="importData(event)">
+</section>
+</div>
+<div id="editor" class="hidden">
+<h2 id="editorTitle"></h2>
+<form id="editForm"></form>
+</div>
+</main>
+<script>
+const KEY = "rewardKeeperData";
+let data;
+try {
+data = JSON.parse(localStorage.getItem(KEY));
+} catch(e) {}
+if (!data || !Array.isArray(data.programs) ||
+!Array.isArray(data.rewards)) {
+data = { programs: [], rewards: [] };
+}
+function save() {
+try {
+localStorage.setItem(KEY, JSON.stringify(data));
+} catch(e) {
+alert("Unable to save. Check browser storage settings.");
+}
+}
+function show(page) {
+["rewards", "programs", "backup", "editor"].forEach(id => {
+document.getElementById(id).classList.toggle(
+"hidden", id !== page
+);
+});
+if (page === "rewards") renderRewards();
+if (page === "programs") renderPrograms();
+}
+function safe(value) {
+return String(value ?? "").replace(/[&<>"']/g, c => ({
+"&": "&amp;",
+"<": "&lt;",
+">": "&gt;",
+'"': "&quot;",
+"'": "&#39;"
+}[c]));
+}
+function daysLeft(date) {
+if (!date) return null;
+const now = new Date();
+const today = new Date(
+now.getFullYear(), now.getMonth(), now.getDate()
+);
+const end = new Date(date + "T00:00:00");
+return Math.round((end - today) / 86400000);
+}
+function programName(id) {
+return data.programs.find(p => p.id === id)?.name || "Unknown";
+}
+function renderPrograms() {
+const list = document.getElementById("programList");
+list.innerHTML = data.programs.length ? "" :
+"<p>No programs yet. Add your first one!</p>";
+data.programs.forEach(p => {
+const section = document.createElement("section");
+section.innerHTML = `
+<strong>${safe(p.name)}</strong>
+<p>${safe(p.category)}</p>
+<p>Points balance: ${safe(p.points || "0")}</p>
+<div class="actions">
+<button>Edit</button>
+<button>Delete</button>
+</div>`;
+const buttons = section.querySelectorAll("button");
+buttons[0].onclick = () => editProgram(p.id);
+buttons[1].onclick = () => {
+if (confirm("Delete this program and all its rewards?")) {
+data.programs = data.programs.filter(x => x.id !== p.id);
+data.rewards = data.rewards.filter(
+x => x.programId !== p.id
+);
+save();
+renderPrograms();
+}
+};
+list.appendChild(section);
+});
+}
+function editProgram(id) {
+const p = data.programs.find(x => x.id === id);
+document.getElementById("editorTitle").textContent =
+p ? "Edit Program" : "Add Program";
+const form = document.getElementById("editForm");
+form.innerHTML = `
+<label>Program Name</label>
+<input name="name" required value="${safe(p?.name)}">
+<label>Category</label>
+<select name="category">
+${[
+"Shopping",
+"Restaurant",
+"Credit Card",
+"Airline",
+"Hotel",
+"Other"
+].map(c =>
+`<option ${p?.category === c ? "selected" : ""}>
+${c}
+</option>`
+).join("")}
+</select>
+<label>Points Balance</label>
+<input name="points" type="number" min="0"
+value="${safe(p?.points || 0)}">
+<button class="primary">Save</button>
+<button type="button"
+onclick="show('programs')">Cancel</button>
+`;
+form.onsubmit = e => {
+e.preventDefault();
+const values = Object.fromEntries(new FormData(form));
+if (p) {
+Object.assign(p, values);
+} else {
+data.programs.push({
+id: crypto.randomUUID(),
+...values
+});
+}
+save();
+show("programs");
+};
+show("editor");
+}
+function renderRewards() {
+const list = document.getElementById("rewardList");
+list.innerHTML = "";
+const rewards = [...data.rewards].sort((a, b) =>
+(a.expires || "9999").localeCompare(b.expires || "9999")
+);
+if (!rewards.length) {
+list.innerHTML =
+"<p>No rewards yet. Add your first one!</p>";
+}
+rewards.forEach(r => {
+const days = daysLeft(r.expires);
+let status = r.redeemed ? "Redeemed" :
+days !== null && days < 0 ? "Expired" :
+r.available && daysLeft(r.available) > 0 ?
+"Upcoming" : "Available";
+const section = document.createElement("section");
+section.innerHTML = `
+<strong>${safe(r.name)}</strong>
+<p class="small">
+${safe(programName(r.programId))}
+</p>
+<p>Value: ${safe(r.value || "Not specified")}</p>
+<p>Expires: ${safe(r.expires || "No expiration")}</p>
+<p>Status: <strong>${status}</strong></p>
+${days !== null && days >= 0 && !r.redeemed ?
+`<p>${days} days remaining</p>` : ""}
+<p>${safe(r.notes)}</p>
+<div class="actions">
+<button>Edit</button>
+<button>
+${r.redeemed ? "Mark Available" : "Redeem"}
+</button>
+<button>Delete</button>
+</div>
+`;
+const buttons = section.querySelectorAll("button");
+buttons[0].onclick = () => editReward(r.id);
+buttons[1].onclick = () => {
+r.redeemed = !r.redeemed;
+save();
+renderRewards();
+};
+buttons[2].onclick = () => {
+if (confirm("Delete this reward?")) {
+data.rewards = data.rewards.filter(
+x => x.id !== r.id
+);
+save();
+renderRewards();
+}
+};
+list.appendChild(section);
+});
+}
+function editReward(id) {
+if (!data.programs.length) {
+alert("Please add a program first.");
+show("programs");
+return;
+}
+const r = data.rewards.find(x => x.id === id);
+document.getElementById("editorTitle").textContent =
+r ? "Edit Reward" : "Add Reward";
+const form = document.getElementById("editForm");
+form.innerHTML = `
+<label>Program</label>
+<select name="programId">
+${data.programs.map(p =>
+`<option value="${safe(p.id)}"
+${r?.programId === p.id ? "selected" : ""}>
+${safe(p.name)}
+</option>`
+).join("")}
+</select>
+<label>Reward Name</label>
+<input name="name" required value="${safe(r?.name)}">
+<label>Value (e.g. $10, 500 points)</label>
+<input name="value" value="${safe(r?.value)}">
+<label>Available Date</label>
+<input name="available" type="date"
+value="${safe(r?.available)}">
+<label>Expiration Date</label>
+<input name="expires" type="date"
+value="${safe(r?.expires)}">
+<label>Recurrence</label>
+<select name="recurrence">
+${[
+"None",
+"Monthly",
+"Quarterly",
+"Yearly"
+].map(c =>
+`<option ${r?.recurrence === c ? "selected" : ""}>
+${c}
+</option>`
+).join("")}
+</select>
+<label>Notes</label>
+<textarea name="notes">${safe(r?.notes)}</textarea>
+<button class="primary">Save</button>
+<button type="button"
+onclick="show('rewards')">Cancel</button>
+`;
+form.onsubmit = e => {
+e.preventDefault();
+const values = Object.fromEntries(new FormData(form));
+if (r) {
+Object.assign(r, values);
+} else {
+data.rewards.push({
+id: crypto.randomUUID(),
+redeemed: false,
+...values
+});
+}
+save();
+show("rewards");
+};
+show("editor");
+}
+function exportData() {
+const blob = new Blob(
+[JSON.stringify(data, null, 2)],
+{ type: "application/json" }
+);
+const url = URL.createObjectURL(blob);
+const link = document.createElement("a");
+link.href = url;
+link.download = "reward-keeper-backup.json";
+link.click();
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function importData(event) {
+const file = event.target.files[0];
+if (!file) return;
+try {
+const imported = JSON.parse(await file.text());
+if (!Array.isArray(imported.programs) ||
+!Array.isArray(imported.rewards)) {
+throw new Error("Invalid backup");
+}
+if (confirm("Replace all current data with this backup?")) {
+data = imported;
+save();
+show("rewards");
+alert("Backup restored successfully.");
+}
+} catch(e) {
+alert("Unable to restore backup: " + e.message);
+}
+event.target.value = "";
+}
+show("rewards");
+</script>
+</body>
+</html>
